@@ -11,8 +11,8 @@ end
 
 local AimEnabled = false
 local FOVEnabled = true
-local TeamCheckEnabled = true
 local ESPEnabled = false
+local WallCheckEnabled = true
 
 local FOV = 150
 local Smoothness = 0.15
@@ -31,8 +31,8 @@ gui.Parent = player:WaitForChild("PlayerGui")
 
 local main = Instance.new("Frame")
 main.Name = "Panel"
-main.Size = UDim2.fromOffset(270, 330)
-main.Position = UDim2.new(0, 25, 0.5, -165)
+main.Size = UDim2.fromOffset(270, 370)
+main.Position = UDim2.new(0, 25, 0.5, -185)
 main.BackgroundColor3 = Color3.fromRGB(70, 0, 0)
 main.BorderSizePixel = 0
 main.Parent = gui
@@ -103,50 +103,40 @@ local function createButton(text, y)
 	return button
 end
 
-local toggle = createButton("AIM LOCK: OFF", 52)
+local function updateButton(button, name, enabled)
+	button.Text = name .. (enabled and ": ON" or ": OFF")
 
-toggle.Activated:Connect(function()
+	button.BackgroundColor3 = enabled
+		and Color3.fromRGB(170, 0, 0)
+		or Color3.fromRGB(45, 45, 50)
+end
+
+local aimButton = createButton("AIM LOCK: OFF", 52)
+
+aimButton.Activated:Connect(function()
 	AimEnabled = not AimEnabled
-
-	if AimEnabled then
-		toggle.Text = "AIM LOCK: ON"
-		toggle.BackgroundColor3 = Color3.fromRGB(170, 0, 0)
-	else
-		toggle.Text = "AIM LOCK: OFF"
-		toggle.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
-	end
+	updateButton(aimButton, "AIM LOCK", AimEnabled)
 end)
 
-local fovToggle = createButton("FOV: ON", 96)
+local fovButton = createButton("FOV: ON", 96)
 
-fovToggle.Activated:Connect(function()
+fovButton.Activated:Connect(function()
 	FOVEnabled = not FOVEnabled
-	fovToggle.Text = FOVEnabled and "FOV: ON" or "FOV: OFF"
+	updateButton(fovButton, "FOV", FOVEnabled)
 end)
 
-local teamToggle = createButton("TEAM CHECK: ON", 140)
+local wallButton = createButton("WALL CHECK: ON", 140)
 
-teamToggle.Activated:Connect(function()
-	TeamCheckEnabled = not TeamCheckEnabled
-
-	teamToggle.Text =
-		TeamCheckEnabled
-		and "TEAM CHECK: ON"
-		or "TEAM CHECK: OFF"
+wallButton.Activated:Connect(function()
+	WallCheckEnabled = not WallCheckEnabled
+	updateButton(wallButton, "WALL CHECK", WallCheckEnabled)
 end)
 
-local espToggle = createButton("ESP: OFF", 184)
+local espButton = createButton("ESP: OFF", 184)
 
-espToggle.Activated:Connect(function()
+espButton.Activated:Connect(function()
 	ESPEnabled = not ESPEnabled
-
-	if ESPEnabled then
-		espToggle.Text = "ESP: ON"
-		espToggle.BackgroundColor3 = Color3.fromRGB(170, 0, 0)
-	else
-		espToggle.Text = "ESP: OFF"
-		espToggle.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
-	end
+	updateButton(espButton, "ESP", ESPEnabled)
 end)
 
 local fovLabel = Instance.new("TextLabel")
@@ -222,7 +212,6 @@ fovCircle.Position = UDim2.fromScale(0.5, 0.5)
 fovCircle.BackgroundTransparency = 1
 fovCircle.BorderSizePixel = 0
 fovCircle.Size = UDim2.fromOffset(FOV * 2, FOV * 2)
-fovCircle.ZIndex = 1
 fovCircle.Parent = gui
 
 local circleCorner = Instance.new("UICorner")
@@ -245,27 +234,25 @@ local function getPercent(input, slider)
 	return math.clamp((x - startX) / width, 0, 1)
 end
 
+local function setFOV(percent)
+	FOV = MIN_FOV + ((MAX_FOV - MIN_FOV) * percent)
+end
+
+local function setSmoothness(percent)
+	Smoothness = MIN_SMOOTH + ((MAX_SMOOTH - MIN_SMOOTH) * percent)
+end
+
 fovSlider.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.Touch then
 		fovDragging = true
-
-		local percent = getPercent(input, fovSlider)
-
-		FOV =
-			MIN_FOV +
-			((MAX_FOV - MIN_FOV) * percent)
+		setFOV(getPercent(input, fovSlider))
 	end
 end)
 
 smoothSlider.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.Touch then
 		smoothDragging = true
-
-		local percent = getPercent(input, smoothSlider)
-
-		Smoothness =
-			MIN_SMOOTH +
-			((MAX_SMOOTH - MIN_SMOOTH) * percent)
+		setSmoothness(getPercent(input, smoothSlider))
 	end
 end)
 
@@ -275,19 +262,11 @@ UserInputService.InputChanged:Connect(function(input)
 	end
 
 	if fovDragging then
-		local percent = getPercent(input, fovSlider)
-
-		FOV =
-			MIN_FOV +
-			((MAX_FOV - MIN_FOV) * percent)
+		setFOV(getPercent(input, fovSlider))
 	end
 
 	if smoothDragging then
-		local percent = getPercent(input, smoothSlider)
-
-		Smoothness =
-			MIN_SMOOTH +
-			((MAX_SMOOTH - MIN_SMOOTH) * percent)
+		setSmoothness(getPercent(input, smoothSlider))
 	end
 end)
 
@@ -299,15 +278,34 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 local function isTeammate(target)
-	if not TeamCheckEnabled then
-		return false
-	end
-
 	if player.Team ~= nil and target.Team ~= nil then
 		return player.Team == target.Team
 	end
 
 	return false
+end
+
+local function hasLineOfSight(targetPart)
+	local origin = camera.CFrame.Position
+	local direction = targetPart.Position - origin
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = {
+		player.Character
+	}
+
+	local result = workspace:Raycast(
+		origin,
+		direction,
+		params
+	)
+
+	if not result then
+		return true
+	end
+
+	return result.Instance:IsDescendantOf(targetPart.Parent)
 end
 
 local function getClosestTarget()
@@ -320,7 +318,6 @@ local function getClosestTarget()
 	)
 
 	for _, target in ipairs(Players:GetPlayers()) do
-
 		if target ~= player
 			and not isTeammate(target)
 			and target.Character then
@@ -331,14 +328,10 @@ local function getClosestTarget()
 			local head =
 				target.Character:FindFirstChild("Head")
 
-			if humanoid
-				and humanoid.Health > 0
-				and head then
+			if humanoid and humanoid.Health > 0 and head then
 
 				local screenPosition, visible =
-					camera:WorldToViewportPoint(
-						head.Position
-					)
+					camera:WorldToViewportPoint(head.Position)
 
 				if visible then
 
@@ -348,7 +341,13 @@ local function getClosestTarget()
 							screenPosition.Y
 						) - center).Magnitude
 
-					if distance < closestDistance then
+					local allowed = true
+
+					if WallCheckEnabled then
+						allowed = hasLineOfSight(head)
+					end
+
+					if allowed and distance < closestDistance then
 						closestDistance = distance
 						closestTarget = head
 					end
@@ -367,13 +366,11 @@ local function updateESP(target)
 		return
 	end
 
-	local highlight =
-		character:FindFirstChild("PanelESP")
+	local highlight = character:FindFirstChild("PanelESP")
 
 	if ESPEnabled and not isTeammate(target) then
 
 		if not highlight then
-
 			highlight = Instance.new("Highlight")
 			highlight.Name = "PanelESP"
 			highlight.FillColor = Color3.fromRGB(220, 20, 60)
@@ -382,18 +379,18 @@ local function updateESP(target)
 			highlight.OutlineTransparency = 0
 			highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 			highlight.Parent = character
-
 		end
 
-	elseif highlight then
-		highlight:Destroy()
+	else
+		if highlight then
+			highlight:Destroy()
+		end
 	end
 end
 
 RunService.RenderStepped:Connect(function()
 
-	fovLabel.Text =
-		"FOV: " .. math.floor(FOV)
+	fovLabel.Text = "FOV: " .. math.floor(FOV)
 
 	smoothLabel.Text =
 		"Smoothness: " ..
@@ -402,10 +399,7 @@ RunService.RenderStepped:Connect(function()
 	fovCircle.Visible = FOVEnabled
 
 	fovCircle.Size =
-		UDim2.fromOffset(
-			FOV * 2,
-			FOV * 2
-		)
+		UDim2.fromOffset(FOV * 2, FOV * 2)
 
 	local fovPercent =
 		(FOV - MIN_FOV) /
@@ -447,7 +441,6 @@ RunService.RenderStepped:Connect(function()
 	local target = getClosestTarget()
 
 	if target then
-
 		local desired =
 			CFrame.lookAt(
 				camera.CFrame.Position,
